@@ -165,44 +165,48 @@ def game_wires():
         print(f"  {DG}{i+1}.{RS} {col}{'━'*14} {BD}{WNAMES[widx]}{RS}")
     print()
     print(f"{Y}  Введи номер провода (1-{n}) и нажми Enter:{RS}")
+    print()
 
-    # Таймер в потоке
+    # Таймер: один поток обновляет строку через ANSI, другой ждёт ввода
     result   = [None]
     answered = threading.Event()
 
     def read_input():
         try:
-            val = input(f"{BG}  >> {RS}").strip()
-            result[0] = val
+            result[0] = input(f"\n{BG}  >> {RS}").strip()
         except (KeyboardInterrupt, EOFError):
             result[0] = ""
         answered.set()
 
-    t = threading.Thread(target=read_input, daemon=True)
-    start = time.time()
-    t.start()
+    start        = time.time()
+    input_thread = threading.Thread(target=read_input, daemon=True)
+    input_thread.start()
 
-    # Показываем обратный отсчёт пока ждём
+    # Печатаем первую строку таймера, затем перезаписываем её через \r
+    print(f"  {G}⏱  [{'█'*20}] {time_limit}s{RS}  ")
     while not answered.is_set():
-        elapsed = time.time() - start
-        left    = time_limit - elapsed
+        left  = time_limit - (time.time() - start)
         if left <= 0:
             break
-        bar_n  = int((left / time_limit) * 20)
-        col    = G if left > time_limit * 0.5 else (Y if left > time_limit * 0.2 else R)
-        print(f"\r  {col}[{'█'*bar_n}{'░'*(20-bar_n)}] {left:.1f}s  {RS}", end='', flush=True)
+        col   = G if left > time_limit*0.5 else (Y if left > time_limit*0.2 else R)
+        bar_n = max(0, int((left / time_limit) * 20))
+        # \033[1A = курсор вверх на 1, \033[2K = стереть строку
+        sys.stdout.write(f"\033[1A\033[2K  {col}⏱  [{'█'*bar_n}{'░'*(20-bar_n)}] {left:.1f}s{RS}\n")
+        sys.stdout.flush()
         time.sleep(0.1)
 
     elapsed = time.time() - start
-    print()
 
-    if elapsed >= time_limit and not answered.is_set():
+    if elapsed >= time_limit and result[0] is None:
+        sys.stdout.write(f"\033[1A\033[2K  {R}⏱  [{'░'*20}] ВРЕМЯ ВЫШЛО!{RS}\n")
+        sys.stdout.flush()
+        print()
         lose_screen("ПЕРЕРЕЖЬ ПРОВОД", "Таймер истёк — ДЕТОНАЦИЯ!", f"Безопасный был: {safe_name}")
         BOARD.record("wires", 0)
         pause()
         return 0
 
-    answered.wait()
+    input_thread.join(timeout=1.0)
 
     try:
         chosen = int(result[0]) - 1
@@ -437,20 +441,26 @@ def game_morse():
     slow(f"{BG}  ██ МОРЗЯНКА  [{['ЛЁГКИЙ','СРЕДНИЙ','СЛОЖНЫЙ'][diff-1]}]  [{n_w} слово(а)] ██{RS}", 0.012)
     line("═", 60, BG)
     print(f"\n{Y}  ⏱  ВРЕМЯ: {t_lim} секунд  |  Слов: {n_w}{RS}\n")
+
+    # Показываем сигнал с подписью каждой буквы
     print(f"{BG}  СИГНАЛ:{RS}")
-    for part in encoded_parts:
-        disp = part.replace(".", f"{C}·{RS}").replace("-", f"{Y}━{RS}")
-        print(f"    {disp}")
+    for word in chosen:
+        parts_display = []
+        for ch in word:
+            code = MORSE_TABLE[ch]
+            code_disp = code.replace(".", f"{C}·{RS}").replace("-", f"{Y}━{RS}")
+            parts_display.append(f"{DG}{ch}{RS}:{code_disp}")
+        print(f"    " + f"  {DG}|{RS}  ".join(parts_display))
     print()
-    print(f"{DG}  Буквы разделены [ пробелом ], слова — [   тремя пробелами   ]{RS}")
-    print(f"\n{G}  Введи расшифровку ЗАГЛАВНЫМИ и нажми Enter:{RS}")
+    print(f"{DG}  {C}·{RS}{DG}=точка  {Y}━{RS}{DG}=тире  {DG}|{RS}{DG}=граница буквы  пробел между словами{RS}")
+    print(f"\n{G}  Введи расшифровку ЗАГЛАВНЫМИ (пример: SIGNAL или ECHO FIRE) и нажми Enter:{RS}")
 
     result   = [None]
     answered = threading.Event()
 
     def read_it():
         try:
-            result[0] = input(f"{BG}  >> {RS}").strip().upper()
+            result[0] = input(f"\n{BG}  >> {RS}").strip().upper()
         except (KeyboardInterrupt, EOFError):
             result[0] = ""
         answered.set()
@@ -459,17 +469,18 @@ def game_morse():
     start = time.time()
     th.start()
 
+    print(f"  {G}⏱  [{'█'*20}] {t_lim}s{RS}  ")
     while not answered.is_set():
         left = t_lim - (time.time() - start)
         if left <= 0:
             break
-        col = G if left > t_lim*0.5 else (Y if left > t_lim*0.2 else R)
-        bar = int((left/t_lim)*20)
-        print(f"\r  {col}⏱  [{('█'*bar).ljust(20,'░')}] {left:.1f}s{RS}  ", end='', flush=True)
+        col  = G if left > t_lim*0.5 else (Y if left > t_lim*0.2 else R)
+        bar  = max(0, int((left/t_lim)*20))
+        sys.stdout.write(f"\033[1A\033[2K  {col}⏱  [{('█'*bar).ljust(20,'░')}] {left:.1f}s{RS}\n")
+        sys.stdout.flush()
         time.sleep(0.1)
 
     elapsed = time.time() - start
-    print()
     answered.wait()
 
     if elapsed >= t_lim:
@@ -569,27 +580,28 @@ def game_reactor():
 
         def read_cmd():
             try:
-                result[0] = input(f"{BG}  >> {RS}").strip().upper()
+                result[0] = input(f"\n{BG}  >> {RS}").strip().upper()
             except (KeyboardInterrupt, EOFError):
                 result[0] = ""
             answered.set()
 
-        th    = threading.Thread(target=read_cmd, daemon=True)
-        start = time.time()
-        th.start()
+        start      = time.time()
+        cmd_thread = threading.Thread(target=read_cmd, daemon=True)
+        cmd_thread.start()
 
+        print(f"  {G}⏱  [{'█'*20}] {t_window:.0f}s{RS}  ")
         while not answered.is_set():
             left = t_window - (time.time() - start)
             if left <= 0:
                 break
-            col = G if left > t_window*0.5 else (Y if left > t_window*0.25 else R)
-            bar2 = int((left/t_window)*20)
-            print(f"\r  {col}⏱ [{'█'*bar2}{'░'*(20-bar2)}] {left:.1f}s{RS}  ", end='', flush=True)
+            col  = G if left > t_window*0.5 else (Y if left > t_window*0.25 else R)
+            bar2 = max(0, int((left/t_window)*20))
+            sys.stdout.write(f"\033[1A\033[2K  {col}⏱  [{'█'*bar2}{'░'*(20-bar2)}] {left:.1f}s{RS}\n")
+            sys.stdout.flush()
             time.sleep(0.1)
 
         elapsed = time.time() - start
-        print()
-        answered.wait()
+        cmd_thread.join(timeout=1.0)
 
         if elapsed >= t_window:
             temp   += heat_base + 10
