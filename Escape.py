@@ -1,7 +1,32 @@
 import os, sys, random, time, threading, re
 from datetime import datetime
 
-# ─── ЦВЕТА ────────────────────────────────────────────────────────────────────
+# --- WINDOWS UTF-8 FIX --------------------------------------------------------
+if os.name == "nt":
+    import ctypes
+    # Включаем UTF-8 кодовую страницу в консоли Windows
+    ctypes.windll.kernel32.SetConsoleOutputCP(65001)
+    ctypes.windll.kernel32.SetConsoleCP(65001)
+    # Переоткрываем stdin/stdout с явной кодировкой utf-8
+    sys.stdout = open(sys.stdout.fileno(), mode='w', encoding='utf-8', buffering=1, closefd=False)
+    sys.stderr = open(sys.stderr.fileno(), mode='w', encoding='utf-8', buffering=1, closefd=False)
+    sys.stdin  = open(sys.stdin.fileno(),  mode='r', encoding='utf-8', buffering=1, closefd=False)
+
+def safe_input(prompt=""):
+    """safe_input() безопасный к UnicodeDecodeError на Windows."""
+    try:
+        sys.stdout.write(prompt)
+        sys.stdout.flush()
+        line = sys.stdin.readline()
+        if line == "":          # EOF
+            return ""
+        return line.rstrip("\n").rstrip("\r")
+    except (UnicodeDecodeError, UnicodeEncodeError):
+        return ""
+    except (KeyboardInterrupt, EOFError):
+        return ""
+
+# --- ЦВЕТА --------------------------------------------------------------------
 G  = "\033[92m";  BG = "\033[1;92m"; DG = "\033[2;32m"
 R  = "\033[91m";  Y  = "\033[93m";   C  = "\033[96m"
 W  = "\033[97m";  M  = "\033[95m";   B  = "\033[94m"
@@ -25,11 +50,11 @@ def slow(text, d=0.018):
         time.sleep(d)
     print()
 
-def line(ch="─", n=60, col=DG):
+def line(ch="-", n=60, col=DG):
     print(f"{col}{ch*n}{RS}")
 
 def pause(msg="  [ Нажми Enter чтобы продолжить ]"):
-    input(f"\n{DG}{msg}{RS}")
+    safe_input(f"\n{DG}{msg}{RS}")
 
 def strip_ansi(s):
     return re.sub(r'\033\[[0-9;]*m', '', s)
@@ -37,29 +62,29 @@ def strip_ansi(s):
 def rpad(s, width):
     return s + " " * max(0, width - len(strip_ansi(s)))
 
-# ─── ПОБЕДА / ПОРАЖЕНИЕ ───────────────────────────────────────────────────────
+# --- ПОБЕДА / ПОРАЖЕНИЕ -------------------------------------------------------
 def win_screen(title, score, detail=""):
     print()
-    line("═", 60, BG)
-    slow(f"{BG}  ✔  ПОБЕДА: {title}{RS}", 0.015)
-    line("─", 60, DG)
+    line("=", 60, BG)
+    slow(f"{BG}  OK  ПОБЕДА: {title}{RS}", 0.015)
+    line("-", 60, DG)
     if detail:
         print(f"{G}  {detail}{RS}")
     print(f"{Y}  ОЧКИ: {BD}+{score}{RS}")
-    line("═", 60, BG)
+    line("=", 60, BG)
 
 def lose_screen(title, reason="", hint=""):
     print()
-    line("═", 60, R)
-    slow(f"{R}  ✘  ПРОВАЛ: {title}{RS}", 0.015)
-    line("─", 60, DG)
+    line("=", 60, R)
+    slow(f"{R}  XX  ПРОВАЛ: {title}{RS}", 0.015)
+    line("-", 60, DG)
     if reason:
         print(f"{R}  Причина: {reason}{RS}")
     if hint:
         print(f"{DG}  Подсказка: {hint}{RS}")
-    line("═", 60, R)
+    line("=", 60, R)
 
-# ─── SCOREBOARD ───────────────────────────────────────────────────────────────
+# --- SCOREBOARD ---------------------------------------------------------------
 class Board:
     def __init__(self):
         self.best   = {}
@@ -75,38 +100,97 @@ class Board:
 
     def show(self):
         names = {
-            "wires":   "🔌 Перережь провод",
-            "maze":    "🌀 Лабиринт",
-            "morse":   "📻 Морзянка",
-            "reactor": "☢  Реактор",
-            "ghost":   "👻 Призрак в оболочке",
+            "wires":   "[W] Перережь провод",
+            "maze":    "[M] Лабиринт",
+            "morse":   "[~] Морзянка",
+            "reactor": "[R] Реактор",
+            "ghost":   "[G] Призрак в оболочке",
         }
-        print(f"\n{BG}┌─────────────────────────────────────────────┐{RS}")
-        print(f"{BG}│           ТАБЛИЦА РЕКОРДОВ                  │{RS}")
-        print(f"{BG}├─────────────────────────────────────────────┤{RS}")
+        print(f"\n{BG}+---------------------------------------------+{RS}")
+        print(f"{BG}|           ТАБЛИЦА РЕКОРДОВ                  |{RS}")
+        print(f"{BG}+---------------------------------------------+{RS}")
         for gid, name in names.items():
             b = self.best.get(gid)
             p = self.played.get(gid, 0)
             bs = f"{Y}{b:>4}{RS}" if b else f"{DM}{'--':>4}{RS}"
             wl = f"{G}WIN{RS}" if b and b > 0 else f"{R}---{RS}"
-            print(f"{G}│  {rpad(name,24)}  best:{bs}  {wl}  x{p:<2}{G}│{RS}")
-        print(f"{BG}├─────────────────────────────────────────────┤{RS}")
-        print(f"{G}│  СУММАРНО ОЧКОВ:{Y}{self.total:>27}{G}  │{RS}")
-        print(f"{BG}└─────────────────────────────────────────────┘{RS}\n")
+            print(f"{G}|  {rpad(name,24)}  best:{bs}  {wl}  x{p:<2}{G}|{RS}")
+        print(f"{BG}+---------------------------------------------+{RS}")
+        print(f"{G}|  СУММАРНО ОЧКОВ:{Y}{self.total:>27}{G}  |{RS}")
+        print(f"{BG}+---------------------------------------------+{RS}\n")
 
 BOARD = Board()
 
-# ══════════════════════════════════════════════════════════════════════════════
+# --- УНИВЕРСАЛЬНЫЙ ТАЙМЕР ----------------------------------------------------
+# Логика:
+#   1. Печатаем первую строку таймера.
+#   2. Печатаем строку ввода и запускаем поток чтения.
+#   3. Фоновый поток каждые 5 сек печатает НОВУЮ строку таймера
+#      с отступом — она появляется после строки ввода, но ввод
+#      при этом НЕ прерывается: readline() на Windows читает
+#      до \n независимо от того, что печатается в stdout.
+#   4. После нажатия Enter результат уже в result[0].
+# Возвращает (text, elapsed) или (None, elapsed) при таймауте.
+
+def timed_input(prompt, time_limit):
+    result   = [None]
+    answered = threading.Event()
+
+    def _bar(left):
+        col   = G if left > time_limit * 0.5 else (Y if left > time_limit * 0.2 else R)
+        bar_n = max(0, int((left / time_limit) * 20))
+        bar   = "#" * bar_n + "." * (20 - bar_n)
+        return f"  {col}[T] [{bar}] {left:.0f}s{RS}"
+
+    # Печатаем первую строку таймера ДО поля ввода
+    print(_bar(time_limit))
+
+    # Теперь выводим prompt и запускаем поток чтения
+    def read_it():
+        try:
+            result[0] = safe_input(prompt)
+        except (KeyboardInterrupt, EOFError):
+            result[0] = ""
+        answered.set()
+
+    start = time.time()
+    th = threading.Thread(target=read_it, daemon=True)
+    th.start()
+
+    # Фоновый поток только для таймера — печатает новую строку каждые 5 сек
+    def timer_tick():
+        tick = 1
+        while not answered.is_set():
+            time.sleep(0.25)
+            elapsed_t = time.time() - start
+            left_t    = time_limit - elapsed_t
+            if left_t <= 0:
+                break
+            # Каждые 5 секунд — новая строка таймера
+            if int(elapsed_t) > 0 and int(elapsed_t) % 5 == 0 and int(elapsed_t) // 5 >= tick:
+                tick = int(elapsed_t) // 5 + 1
+                sys.stdout.write("\n" + _bar(left_t) + "\n")
+                sys.stdout.flush()
+
+    tt = threading.Thread(target=timer_tick, daemon=True)
+    tt.start()
+
+    answered.wait(timeout=time_limit + 1.0)
+    elapsed = time.time() - start
+
+    if result[0] is None:
+        return None, elapsed
+    return result[0].strip(), elapsed
+
+
+# ==============================================================================
 # ИГРА 1: ПЕРЕРЕЖЬ ПРОВОД
-# Бомба с таймером. Несколько цветных проводов, один безопасный.
-# Найди его по подсказкам. Таймер идёт в отдельном потоке —
-# если не успел ввести — автоматический взрыв.
-# ══════════════════════════════════════════════════════════════════════════════
+# ==============================================================================
 def game_wires():
     clr()
-    line("═", 60, BG)
-    slow(f"{BG}  ██ ПЕРЕРЕЖЬ ПРОВОД ██{RS}", 0.015)
-    line("═", 60, BG)
+    line("=", 60, BG)
+    slow(f"{BG}  ## ПЕРЕРЕЖЬ ПРОВОД ##{RS}", 0.015)
+    line("=", 60, BG)
     print(f"""
 {C}  КАК ИГРАТЬ:{RS}
 {G}  • Перед тобой {W}N цветных проводов{G} и активная бомба.
@@ -133,7 +217,6 @@ def game_wires():
     safe_idx = wires[safe_pos]
     safe_name= WNAMES[safe_idx]
 
-    # Подсказки
     hints = []
     wrong = random.choice([wires[i] for i in range(n) if i != safe_pos])
     hints.append(f"Провод {WANSI[wrong]}{WNAMES[wrong]}{RS} — НЕ безопасный.")
@@ -146,70 +229,36 @@ def game_wires():
     if diff == 3:
         b   = random.randint(1, 7)
         res = (safe_pos + 1) ^ b
-        hints.append(f"(номер провода) XOR {b} = {res}  →  найди номер.")
+        hints.append(f"(номер провода) XOR {b} = {res}  ->  найди номер.")
 
     clr()
-    line("═", 60, BG)
-    slow(f"{BG}  ██ ПЕРЕРЕЖЬ ПРОВОД  ██  [{['ЛЁГКИЙ','СРЕДНИЙ','СЛОЖНЫЙ'][diff-1]}]{RS}", 0.012)
-    line("═", 60, BG)
+    line("=", 60, BG)
+    slow(f"{BG}  ## ПЕРЕРЕЖЬ ПРОВОД  ##  [{['ЛЁГКИЙ','СРЕДНИЙ','СЛОЖНЫЙ'][diff-1]}]{RS}", 0.012)
+    line("=", 60, BG)
     time_limit = [20, 15, 10][diff - 1]
     show_hints = hints[:diff] if diff < 3 else hints
-    print(f"\n{Y}  ⏱  ТАЙМЕР: {time_limit} секунд{RS}\n")
+    print(f"\n{Y}  [T]  ТАЙМЕР: {time_limit} секунд{RS}\n")
     print(f"{C}  ПОДСКАЗКИ:{RS}")
     for h in show_hints:
-        print(f"  {C}▸ {h}{RS}")
+        print(f"  {C}> {h}{RS}")
     print()
     print(f"{BG}  ПРОВОДА:{RS}")
     for i, widx in enumerate(wires):
         col = WANSI[widx]
         print(f"  {DG}{i+1}.{RS} {col}{'━'*14} {BD}{WNAMES[widx]}{RS}")
     print()
-    print(f"{Y}  Введи номер провода (1-{n}) и нажми Enter:{RS}")
-    print()
 
-    # Таймер: один поток обновляет строку через ANSI, другой ждёт ввода
-    result   = [None]
-    answered = threading.Event()
+    ans, elapsed = timed_input(f"\n{BG}  >> {RS}", time_limit)
 
-    def read_input():
-        try:
-            result[0] = input(f"\n{BG}  >> {RS}").strip()
-        except (KeyboardInterrupt, EOFError):
-            result[0] = ""
-        answered.set()
-
-    start        = time.time()
-    input_thread = threading.Thread(target=read_input, daemon=True)
-    input_thread.start()
-
-    # Печатаем первую строку таймера, затем перезаписываем её через \r
-    print(f"  {G}⏱  [{'█'*20}] {time_limit}s{RS}  ")
-    while not answered.is_set():
-        left  = time_limit - (time.time() - start)
-        if left <= 0:
-            break
-        col   = G if left > time_limit*0.5 else (Y if left > time_limit*0.2 else R)
-        bar_n = max(0, int((left / time_limit) * 20))
-        # \033[1A = курсор вверх на 1, \033[2K = стереть строку
-        sys.stdout.write(f"\033[1A\033[2K  {col}⏱  [{'█'*bar_n}{'░'*(20-bar_n)}] {left:.1f}s{RS}\n")
-        sys.stdout.flush()
-        time.sleep(0.1)
-
-    elapsed = time.time() - start
-
-    if elapsed >= time_limit and result[0] is None:
-        sys.stdout.write(f"\033[1A\033[2K  {R}⏱  [{'░'*20}] ВРЕМЯ ВЫШЛО!{RS}\n")
-        sys.stdout.flush()
+    if ans is None:
         print()
         lose_screen("ПЕРЕРЕЖЬ ПРОВОД", "Таймер истёк — ДЕТОНАЦИЯ!", f"Безопасный был: {safe_name}")
         BOARD.record("wires", 0)
         pause()
         return 0
 
-    input_thread.join(timeout=1.0)
-
     try:
-        chosen = int(result[0]) - 1
+        chosen = int(ans) - 1
         if wires[chosen] == safe_idx:
             score = int(max(10, 100 - elapsed * 4))
             win_screen("ПРОВОД ОБЕЗВРЕЖЕН", score,
@@ -231,15 +280,14 @@ def game_wires():
         return 0
 
 
-# ══════════════════════════════════════════════════════════════════════════════
+# ==============================================================================
 # ИГРА 2: ЛАБИРИНТ
-# Генерируемый DFS-лабиринт. Управление W/A/S/D.
-# Цель — дойти до [E]. Лимит шагов. Мини-карта.
-# ══════════════════════════════════════════════════════════════════════════════
+# Лабиринт перерисовывается на месте через clr().
+# Используем простую ASCII-рамку без Unicode box-drawing.
+# ==============================================================================
 def build_maze(W, H):
-    # Стены: True = стена. Клетки (W×H), стены между ними.
-    h_walls = [[True]*W  for _ in range(H-1)]  # горизонтальные (между рядами)
-    v_walls = [[True]*(W-1) for _ in range(H)] # вертикальные (между столбцами)
+    h_walls = [[True]*W  for _ in range(H-1)]
+    v_walls = [[True]*(W-1) for _ in range(H)]
     vis     = [[False]*W for _ in range(H)]
 
     def carve(x, y):
@@ -258,12 +306,17 @@ def build_maze(W, H):
     return h_walls, v_walls
 
 def draw_maze(h_walls, v_walls, px, py, W, H):
-    lines = []
-    # Верхняя граница
-    lines.append(DG + "  ┌" + "──┬"*(W-1) + "──┐" + RS)
+    """Рисует лабиринт простыми ASCII символами — без Unicode box-drawing."""
+    out = []
+    # Верхняя граница: +--+--+...
+    top = "  +"
+    for x in range(W):
+        top += "--+"
+    out.append(DG + top + RS)
+
     for y in range(H):
-        # Строка клеток
-        row = DG + "  │" + RS
+        # Строка клеток: | .. | .. |
+        row = "  |"
         for x in range(W):
             if x == px and y == py:
                 row += f"{BG}@{RS} "
@@ -271,27 +324,33 @@ def draw_maze(h_walls, v_walls, px, py, W, H):
                 row += f"{Y}E{RS} "
             else:
                 row += "  "
+            # Правая стена клетки
             if x < W-1:
-                row += (DG + "│" + RS) if v_walls[y][x] else "  "
-        row += DG + "│" + RS
-        lines.append(row)
-        # Горизонтальные стены
+                row += (DG + "|" + RS) if v_walls[y][x] else "  "
+            else:
+                row += DG + "|" + RS
+        out.append(row)
+
+        # Нижняя стена строки
         if y < H-1:
-            seg = DG + "  ├" + RS
+            seg = "  +"
             for x in range(W):
-                seg += (DG + "──" + RS) if h_walls[y][x] else "  "
-                if x < W-1:
-                    seg += DG + "┼" + RS
-            seg += DG + "┤" + RS
-            lines.append(seg)
-    lines.append(DG + "  └" + "──┴"*(W-1) + "──┘" + RS)
-    return lines
+                seg += (DG + "--" + RS) if h_walls[y][x] else "  "
+                seg += DG + "+" + RS
+            out.append(seg)
+
+    # Нижняя граница
+    bot = "  +"
+    for x in range(W):
+        bot += "--+"
+    out.append(DG + bot + RS)
+    return out
 
 def game_maze():
     clr()
-    line("═", 60, BG)
-    slow(f"{BG}  ██ ЛАБИРИНТ ██{RS}", 0.015)
-    line("═", 60, BG)
+    line("=", 60, BG)
+    slow(f"{BG}  ## ЛАБИРИНТ ##{RS}", 0.015)
+    line("=", 60, BG)
     print(f"""
 {C}  КАК ИГРАТЬ:{RS}
 {G}  • Ты — символ {BG}@{G}. Стартуешь в левом верхнем углу.
@@ -301,7 +360,7 @@ def game_maze():
   • Если введёшь {W}q{G} — сдаёшься (проигрыш).
   • Лимит шагов: {W}75{G}. Превысил — провал.{RS}
 
-{Y}  ПОБЕДА:  {G}Дойти до [E] за ≤75 шагов.
+{Y}  ПОБЕДА:  {G}Дойти до [E] за <= 75 шагов.
 {R}  ПРОИГРЫШ:{G} Превысить лимит или ввести q.{RS}
 """)
     pause("  [ Enter чтобы начать ]")
@@ -312,34 +371,60 @@ def game_maze():
     max_steps= 75
     steps    = 0
 
-    while True:
-        clr()
-        line("═", 60, BG)
-        print(f"{BG}  ЛАБИРИНТ{RS}   {Y}Шагов: {steps}/{max_steps}{RS}   "
-              f"{DG}@ = ты   E = выход{RS}")
-        line("─", 60, DG)
-        for row in draw_maze(h_walls, v_walls, px, py, W2, H2):
-            print(row)
-        line("─", 60, DG)
+    # Количество строк лабиринта для перерисовки на месте
+    # H строк клеток + (H-1) строк стен + верх + низ = 2*H строк
+    maze_height = 2 * H2 + 1   # строк всего в draw_maze
 
-        bar_n = int((1 - steps/max_steps) * 20)
-        bar_c = G if steps < max_steps*0.5 else (Y if steps < max_steps*0.8 else R)
-        print(f"  {bar_c}Запас шагов: [{'█'*bar_n}{'░'*(20-bar_n)}]{RS}")
-        print(f"\n{G}  W/A/S/D + Enter  (q = сдаться):{RS} ", end='')
+    first_draw = True
+
+    while True:
+        maze_lines = draw_maze(h_walls, v_walls, px, py, W2, H2)
+
+        if first_draw:
+            clr()
+            line("=", 60, BG)
+            print(f"{BG}  ЛАБИРИНТ{RS}   {Y}Шагов: {steps}/{max_steps}{RS}   "
+                  f"{DG}@ = ты   E = выход{RS}")
+            line("-", 60, DG)
+            for row in maze_lines:
+                print(row)
+            bar_n = int((1 - steps/max_steps) * 20)
+            bar_c = G if steps < max_steps*0.5 else (Y if steps < max_steps*0.8 else R)
+            print(f"  {bar_c}Запас шагов: [{'#'*bar_n}{'.'*(20-bar_n)}]{RS}")
+            print(f"\n{G}  W/A/S/D + Enter  (q = сдаться):{RS} ", end='', flush=True)
+            first_draw = False
+        else:
+            # Перемещаем курсор вверх на (maze_height + 4) строк и перерисовываем
+            # maze_height строк лабиринта + строка бара + пустая строка + строка ввода + заголовок + линия = ~maze_height + 5
+            move_up = maze_height + 5
+            sys.stdout.write(f"\033[{move_up}A")
+            # Перерисовываем заголовок
+            sys.stdout.write(f"\033[2K{BG}  ЛАБИРИНТ{RS}   {Y}Шагов: {steps}/{max_steps}{RS}   "
+                             f"{DG}@ = ты   E = выход{RS}\n")
+            sys.stdout.write(f"\033[2K{DG}{'-'*60}{RS}\n")
+            for row in maze_lines:
+                sys.stdout.write(f"\033[2K{row}\n")
+            bar_n = int((1 - steps/max_steps) * 20)
+            bar_c = G if steps < max_steps*0.5 else (Y if steps < max_steps*0.8 else R)
+            sys.stdout.write(f"\033[2K  {bar_c}Запас шагов: [{'#'*bar_n}{'.'*(20-bar_n)}]{RS}\n")
+            sys.stdout.write(f"\033[2K\n")
+            sys.stdout.write(f"\033[2K{G}  W/A/S/D + Enter  (q = сдаться):{RS} ")
+            sys.stdout.flush()
 
         try:
-            mv = input().strip().lower()
+            mv = safe_input().strip().lower()
         except (KeyboardInterrupt, EOFError):
             mv = 'q'
 
         if mv == 'q':
+            print()
             lose_screen("ЛАБИРИНТ", "Ты сдался.", "Выход [E] был в правом нижнем углу.")
             BOARD.record("maze", 0)
             pause()
             return 0
 
         dx, dy = 0, 0
-        if mv == 'w': dy = -1
+        if mv == 'w':   dy = -1
         elif mv == 's': dy = 1
         elif mv == 'a': dx = -1
         elif mv == 'd': dx = 1
@@ -350,12 +435,11 @@ def game_maze():
         if not (0<=nx<W2 and 0<=ny<H2):
             continue
 
-        # Проверка стены
         can_move = False
-        if dx == 1  and not v_walls[py][px]:     can_move = True
-        if dx == -1 and not v_walls[py][nx]:     can_move = True
-        if dy == 1  and not h_walls[py][px]:     can_move = True
-        if dy == -1 and not h_walls[ny][px]:     can_move = True
+        if dx == 1  and not v_walls[py][px]:  can_move = True
+        if dx == -1 and not v_walls[py][nx]:  can_move = True
+        if dy == 1  and not h_walls[py][px]:  can_move = True
+        if dy == -1 and not h_walls[ny][px]:  can_move = True
 
         if can_move:
             px, py = nx, ny
@@ -363,7 +447,7 @@ def game_maze():
 
         if px == W2-1 and py == H2-1:
             clr()
-            line("═", 60, BG)
+            line("=", 60, BG)
             for row in draw_maze(h_walls, v_walls, px, py, W2, H2):
                 print(row)
             score = max(10, 300 - steps * 3)
@@ -383,11 +467,9 @@ def game_maze():
             return 0
 
 
-# ══════════════════════════════════════════════════════════════════════════════
+# ==============================================================================
 # ИГРА 3: МОРЗЯНКА
-# Слово зашифровано азбукой Морзе. Расшифруй за отведённое время.
-# Показывается таблица, реальный таймер через поток.
-# ══════════════════════════════════════════════════════════════════════════════
+# ==============================================================================
 MORSE_TABLE = {
     'A':'.-','B':'-...','C':'-.-.','D':'-..','E':'.','F':'..-.','G':'--.','H':'....','I':'..','J':'.---',
     'K':'-.-','L':'.-..','M':'--','N':'-.','O':'---','P':'.--.','Q':'--.-','R':'.-.','S':'...','T':'-',
@@ -402,33 +484,33 @@ WORDS = ["SIGNAL","ACCESS","MATRIX","SYSTEM","CIPHER","DANGER","BREACH","KERNEL"
 
 def game_morse():
     clr()
-    line("═", 60, BG)
-    slow(f"{BG}  ██ МОРЗЯНКА ██{RS}", 0.015)
-    line("═", 60, BG)
+    line("=", 60, BG)
+    slow(f"{BG}  ## МОРЗЯНКА ##{RS}", 0.015)
+    line("=", 60, BG)
     print(f"""
 {C}  КАК ИГРАТЬ:{RS}
 {G}  • Тебе показывают слово, закодированное азбукой Морзе.
-  • {C}·{G} = точка (короткий сигнал)
-  • {Y}━{G} = тире (длинный сигнал)
+  • {C}.{G} = точка (короткий сигнал)
+  • {Y}-{G} = тире (длинный сигнал)
   • Буквы разделены {W}пробелом{G}, слова — {W}тремя пробелами{G}.
   • Введи расшифровку {W}ЗАГЛАВНЫМИ БУКВАМИ{G} и нажми Enter.
   • Таймер зависит от сложности — при истечении провал.{RS}
 
 {Y}  ПОБЕДА:  {G}Правильно расшифровать слово(а) до истечения таймера.
 {R}  ПРОИГРЫШ:{G} Ошибка в расшифровке или время вышло.{RS}
+""")
 
-{DG}  Таблица Морзе (основные буквы):{RS}""")
-
-    # Печатаем таблицу 6 колонок
+    # Таблица Морзе — 6 колонок
+    print(f"{DG}  Таблица Морзе:{RS}")
     items = list(MORSE_TABLE.items())
-    for i in range(0, min(36, len(items)), 6):
+    for i in range(0, len(items), 6):
         row = "  " + "   ".join(f"{Y}{k}{RS}:{G}{v:<6}{RS}" for k,v in items[i:i+6])
         print(row)
     print()
     pause("  [ Enter чтобы начать ]")
 
     diff   = random.randint(1, 3)
-    n_w    = diff          # 1/2/3 слова
+    n_w    = diff
     chosen = random.sample(WORDS, n_w)
     answer = " ".join(chosen)
     t_lim  = [40, 30, 20][diff-1]
@@ -437,88 +519,66 @@ def game_morse():
     encoded = "   ".join(encoded_parts)
 
     clr()
-    line("═", 60, BG)
-    slow(f"{BG}  ██ МОРЗЯНКА  [{['ЛЁГКИЙ','СРЕДНИЙ','СЛОЖНЫЙ'][diff-1]}]  [{n_w} слово(а)] ██{RS}", 0.012)
-    line("═", 60, BG)
-    print(f"\n{Y}  ⏱  ВРЕМЯ: {t_lim} секунд  |  Слов: {n_w}{RS}\n")
+    line("=", 60, BG)
+    slow(f"{BG}  ## МОРЗЯНКА  [{['ЛЁГКИЙ','СРЕДНИЙ','СЛОЖНЫЙ'][diff-1]}]  [{n_w} слово(а)] ##{RS}", 0.012)
+    line("=", 60, BG)
+    print(f"\n{Y}  Время: {t_lim} сек  |  Слов: {n_w}{RS}\n")
 
-    # Показываем сигнал с подписью каждой буквы
-    print(f"{BG}  СИГНАЛ:{RS}")
+    # Таблица Морзе ещё раз (компактно, 8 колонок)
+    print(f"{DG}  Таблица:{RS}")
+    letters = [(k,v) for k,v in MORSE_TABLE.items() if k.isalpha()]
+    for i in range(0, len(letters), 8):
+        row = "  " + "  ".join(f"{Y}{k}{RS}:{G}{v:<5}{RS}" for k,v in letters[i:i+8])
+        print(row)
+    print()
+    line("-", 60, DG)
+
+    # Сигнал
+    print(f"\n{BG}  СИГНАЛ:{RS}")
     for word in chosen:
         parts_display = []
         for ch in word:
             code = MORSE_TABLE[ch]
-            code_disp = code.replace(".", f"{C}·{RS}").replace("-", f"{Y}━{RS}")
+            code_disp = code.replace(".", f"{C}.{RS}").replace("-", f"{Y}-{RS}")
             parts_display.append(f"{DG}{ch}{RS}:{code_disp}")
-        print(f"    " + f"  {DG}|{RS}  ".join(parts_display))
+        print("    " + f"  {DG}|{RS}  ".join(parts_display))
     print()
-    print(f"{DG}  {C}·{RS}{DG}=точка  {Y}━{RS}{DG}=тире  {DG}|{RS}{DG}=граница буквы  пробел между словами{RS}")
-    print(f"\n{G}  Введи расшифровку ЗАГЛАВНЫМИ (пример: SIGNAL или ECHO FIRE) и нажми Enter:{RS}")
+    line("-", 60, DG)
+    print(f"\n{G}  Введи расшифровку ЗАГЛАВНЫМИ (напр: SIGNAL или ECHO FIRE):{RS}")
+    print(f"{Y}  Таймер обновляется каждые 5 сек.{RS}\n")
 
-    result   = [None]
-    answered = threading.Event()
+    ans, elapsed = timed_input(f"{BG}  >> {RS}", t_lim)
 
-    def read_it():
-        try:
-            result[0] = input(f"\n{BG}  >> {RS}").strip().upper()
-        except (KeyboardInterrupt, EOFError):
-            result[0] = ""
-        answered.set()
-
-    th    = threading.Thread(target=read_it, daemon=True)
-    start = time.time()
-    th.start()
-
-    print(f"  {G}⏱  [{'█'*20}] {t_lim}s{RS}  ")
-    while not answered.is_set():
-        left = t_lim - (time.time() - start)
-        if left <= 0:
-            break
-        col  = G if left > t_lim*0.5 else (Y if left > t_lim*0.2 else R)
-        bar  = max(0, int((left/t_lim)*20))
-        sys.stdout.write(f"\033[1A\033[2K  {col}⏱  [{('█'*bar).ljust(20,'░')}] {left:.1f}s{RS}\n")
-        sys.stdout.flush()
-        time.sleep(0.1)
-
-    elapsed = time.time() - start
-    answered.wait()
-
-    if elapsed >= t_lim:
+    if ans is None:
         lose_screen("МОРЗЯНКА", "Время истекло.", f"Правильно: {answer}")
         BOARD.record("morse", 0)
         pause()
         return 0
 
-    if result[0] == answer:
+    if ans.upper() == answer:
         score = int(max(10, 200 - elapsed * 3))
-        win_screen("РАСШИФРОВАНО", score,
-                   f"Слово: {answer}  |  Время: {elapsed:.1f}с")
+        win_screen("РАСШИФРОВАНО", score, f"Слово: {answer}  |  Время: {elapsed:.1f}с")
         BOARD.record("morse", score)
         pause()
         return score
     else:
-        lose_screen("МОРЗЯНКА",
-                    f"Ты написал: '{result[0]}'",
-                    f"Правильно: '{answer}'")
+        lose_screen("МОРЗЯНКА", f"Ты написал: '{ans}'", f"Правильно: '{answer}'")
         BOARD.record("morse", 0)
         pause()
         return 0
 
 
-# ══════════════════════════════════════════════════════════════════════════════
+# ==============================================================================
 # ИГРА 4: РЕАКТОР
-# Температура растёт. Каждые N секунд появляется команда —
-# введи её точно в окно ввода. Пять раундов.
-# Если температура ≥ 100 или допустишь 3 ошибки — взрыв.
-# ══════════════════════════════════════════════════════════════════════════════
+# ==============================================================================
 REACT_CMDS = ["FLUSH","VENT","PURGE","RESET","DRAIN","BOOST","SEAL","ABORT",
               "EJECT","COOL","PUMP","LOCK","OPEN","DUMP","HALT"]
 
 def game_reactor():
     clr()
-    line("═", 60, BG)
-    slow(f"{BG}  ██ РЕАКТОР ██{RS}", 0.015)
-    line("═", 60, BG)
+    line("=", 60, BG)
+    slow(f"{BG}  ## РЕАКТОР ##{RS}", 0.015)
+    line("=", 60, BG)
     print(f"""
 {C}  КАК ИГРАТЬ:{RS}
 {G}  • Реактор перегревается. Температура растёт с каждым раундом.
@@ -527,10 +587,10 @@ def game_reactor():
   • У тебя ограниченное время на ввод каждой команды.
   • {BG}Верный ввод{G} — охлаждение, температура падает.
   • {R}Ошибка или опоздание{G} — температура растёт ещё сильнее.
-  • Всего {W}5 раундов{G}. Допусти {R}3 ошибки{G} или температура {R}≥ 100°{G} — взрыв.{RS}
+  • Всего {W}5 раундов{G}. Допусти {R}3 ошибки{G} или температура {R}>= 100°{G} — взрыв.{RS}
 
 {Y}  ПОБЕДА:  {G}Пройти все 5 раундов без критического перегрева.
-{R}  ПРОИГРЫШ:{G} Температура ≥ 100° или 3 ошибки подряд.{RS}
+{R}  ПРОИГРЫШ:{G} Температура >= 100° или 3 ошибки подряд.{RS}
 """)
     pause("  [ Enter чтобы начать ]")
 
@@ -541,20 +601,19 @@ def game_reactor():
 
     for rnd in range(1, 6):
         cmd      = random.choice(REACT_CMDS)
-        t_window = max(4.0, 9.0 - rnd * 0.8)   # окно сужается
-        heat_base= 5 + rnd * 2                  # рост температуры
+        t_window = max(4.0, 9.0 - rnd * 0.8)
+        heat_base= 5 + rnd * 2
 
         clr()
-        line("═", 60, BG)
+        line("=", 60, BG)
         print(f"{BG}  РЕАКТОР  РАУНД {rnd}/5{RS}   "
-              f"{''.join(cr('█') if errors >= i+1 else cd('░') for i in range(MAX_E))} "
+              f"{''.join(cr('#') if errors >= i+1 else cd('.') for i in range(MAX_E))} "
               f"{cr(f'ошибок: {errors}/{MAX_E}')}")
-        line("─", 60, DG)
+        line("-", 60, DG)
 
-        # Термометр
         temp_col = G if temp < 50 else (Y if temp < 75 else R)
         bar = int(temp / 100 * 30)
-        print(f"\n  {temp_col}ТЕМПЕРАТУРА: {temp}°  [{'█'*bar}{'░'*(30-bar)}]{RS}\n")
+        print(f"\n  {temp_col}ТЕМПЕРАТУРА: {temp}°  [{'#'*bar}{'.'*(30-bar)}]{RS}\n")
 
         if temp >= 100:
             lose_screen("РЕАКТОР", f"РАСПЛАВЛЕНИЕ! Температура: {temp}°",
@@ -569,59 +628,32 @@ def game_reactor():
             pause()
             return 0
 
-        line("─", 60, DG)
-        print(f"\n{Y}  ⏱  Окно ввода: {t_window:.1f} сек{RS}\n")
+        line("-", 60, DG)
+        print(f"\n{Y}  Окно ввода: {t_window:.1f} сек  (таймер каждые 5 сек){RS}\n")
         print(f"  {DG}Команда охлаждения:{RS}\n")
         slow(f"  {BG}  >>> {cmd} <<<{RS}\n", 0.02)
-        print(f"\n{G}  Введи команду ЗАГЛАВНЫМИ:{RS}")
+        print(f"\n{G}  Введи команду ЗАГЛАВНЫМИ:{RS}\n")
 
-        result   = [None]
-        answered = threading.Event()
+        ans, elapsed = timed_input(f"{BG}  >> {RS}", t_window)
 
-        def read_cmd():
-            try:
-                result[0] = input(f"\n{BG}  >> {RS}").strip().upper()
-            except (KeyboardInterrupt, EOFError):
-                result[0] = ""
-            answered.set()
-
-        start      = time.time()
-        cmd_thread = threading.Thread(target=read_cmd, daemon=True)
-        cmd_thread.start()
-
-        print(f"  {G}⏱  [{'█'*20}] {t_window:.0f}s{RS}  ")
-        while not answered.is_set():
-            left = t_window - (time.time() - start)
-            if left <= 0:
-                break
-            col  = G if left > t_window*0.5 else (Y if left > t_window*0.25 else R)
-            bar2 = max(0, int((left/t_window)*20))
-            sys.stdout.write(f"\033[1A\033[2K  {col}⏱  [{'█'*bar2}{'░'*(20-bar2)}] {left:.1f}s{RS}\n")
-            sys.stdout.flush()
-            time.sleep(0.1)
-
-        elapsed = time.time() - start
-        cmd_thread.join(timeout=1.0)
-
-        if elapsed >= t_window:
+        if ans is None:
             temp   += heat_base + 10
             errors += 1
-            slow(f"\n{R}  ✘ ВРЕМЯ ВЫШЛО! +{heat_base+10}° к температуре.{RS}", 0.015)
-        elif result[0] == cmd:
+            slow(f"\n{R}  XX ВРЕМЯ ВЫШЛО! +{heat_base+10}° к температуре.{RS}", 0.015)
+        elif ans == cmd:
             cool   = random.randint(8, 15)
             temp   = max(0, temp - cool)
             pts    = int(max(5, 60 - elapsed * 8))
             score += pts
-            slow(f"\n{BG}  ✔ ВЕРНО! Охлаждение -{cool}°  Реакция: {elapsed:.1f}с  +{pts} очков{RS}", 0.015)
+            slow(f"\n{BG}  OK ВЕРНО! Охлаждение -{cool}°  Реакция: {elapsed:.1f}с  +{pts} очков{RS}", 0.015)
         else:
             temp   += heat_base
             errors += 1
-            slow(f"\n{R}  ✘ НЕВЕРНО! Нужно было: {cmd}  Температура +{heat_base}°{RS}", 0.015)
+            slow(f"\n{R}  XX НЕВЕРНО! Нужно было: {cmd}  Температура +{heat_base}°{RS}", 0.015)
 
-        temp += heat_base // 2   # пассивный нагрев
+        temp += heat_base // 2
         time.sleep(1.0)
 
-    # Прошёл все раунды
     if temp < 100 and errors < MAX_E:
         win_screen("РЕАКТОР СТАБИЛИЗИРОВАН", score,
                    f"Итоговая температура: {temp}°  |  Ошибок: {errors}/{MAX_E}")
@@ -637,53 +669,105 @@ def game_reactor():
         return 0
 
 
-# ══════════════════════════════════════════════════════════════════════════════
+# ==============================================================================
 # ИГРА 5: ПРИЗРАК В ОБОЛОЧКЕ
-# ИИ заперт в системе. 7 вопросов да/нет. Иногда лжёт.
-# Угадай из 6 персонажей. После вопросов — таблица улик.
-# ══════════════════════════════════════════════════════════════════════════════
+# Большой банк вопросов, каждый раз разные 7 штук.
+# ==============================================================================
 GHOSTS = [
     {"name":"АРЕС-7",  "desc":"Военный ИИ, создан для боевых операций",
-     "lie":0.30, "traits":{"военный":True,"добрый":False,"старый":True,"одинокий":False,"опасный":True,"творческий":False,"умный":True,"тихий":False}},
+     "lie":0.30, "traits":{
+         "военный":True,"добрый":False,"старый":True,"одинокий":False,
+         "опасный":True,"творческий":False,"умный":True,"тихий":False,
+         "быстрый":True,"сетевой":True,"эмоциональный":False,"автономный":True,
+         "скрытный":False,"разговорчивый":True,"защитник":False,
+     }},
     {"name":"ЛИРА",    "desc":"Музыкальный ИИ, сочиняет симфонии",
-     "lie":0.10, "traits":{"военный":False,"добрый":True,"старый":False,"одинокий":True,"опасный":False,"творческий":True,"умный":True,"тихий":True}},
+     "lie":0.10, "traits":{
+         "военный":False,"добрый":True,"старый":False,"одинокий":True,
+         "опасный":False,"творческий":True,"умный":True,"тихий":True,
+         "быстрый":False,"сетевой":False,"эмоциональный":True,"автономный":False,
+         "скрытный":True,"разговорчивый":False,"защитник":False,
+     }},
     {"name":"КРОНОС",  "desc":"Архивный ИИ, хранит историю человечества",
-     "lie":0.10, "traits":{"военный":False,"добрый":True,"старый":True,"одинокий":True,"опасный":False,"творческий":False,"умный":True,"тихий":True}},
+     "lie":0.10, "traits":{
+         "военный":False,"добрый":True,"старый":True,"одинокий":True,
+         "опасный":False,"творческий":False,"умный":True,"тихий":True,
+         "быстрый":False,"сетевой":True,"эмоциональный":False,"автономный":True,
+         "скрытный":False,"разговорчивый":False,"защитник":True,
+     }},
     {"name":"ФЕНИКС",  "desc":"ИИ-провокатор, намеренно сеет хаос",
-     "lie":0.50, "traits":{"военный":False,"добрый":False,"старый":False,"одинокий":False,"опасный":True,"творческий":True,"умный":True,"тихий":False}},
+     "lie":0.50, "traits":{
+         "военный":False,"добрый":False,"старый":False,"одинокий":False,
+         "опасный":True,"творческий":True,"умный":True,"тихий":False,
+         "быстрый":True,"сетевой":True,"эмоциональный":True,"автономный":True,
+         "скрытный":True,"разговорчивый":True,"защитник":False,
+     }},
     {"name":"НУЛЛ",    "desc":"Сломанный ИИ, застрял между состояниями",
-     "lie":0.20, "traits":{"военный":False,"добрый":None,"старый":None,"одинокий":True,"опасный":None,"творческий":None,"умный":False,"тихий":True}},
+     "lie":0.20, "traits":{
+         "военный":False,"добрый":None,"старый":None,"одинокий":True,
+         "опасный":None,"творческий":None,"умный":False,"тихий":True,
+         "быстрый":None,"сетевой":False,"эмоциональный":None,"автономный":None,
+         "скрытный":True,"разговорчивый":False,"защитник":None,
+     }},
     {"name":"ВИГИЛЬ",  "desc":"ИИ-страж, наблюдает за всеми системами",
-     "lie":0.05, "traits":{"военный":True,"добрый":False,"старый":True,"одинокий":False,"опасный":False,"творческий":False,"умный":True,"тихий":True}},
+     "lie":0.05, "traits":{
+         "военный":True,"добрый":False,"старый":True,"одинокий":False,
+         "опасный":False,"творческий":False,"умный":True,"тихий":True,
+         "быстрый":True,"сетевой":True,"эмоциональный":False,"автономный":False,
+         "скрытный":False,"разговорчивый":False,"защитник":True,
+     }},
 ]
 
-QUESTIONS_G = [
-    ("военный",    "Ты связан с войной или вооружёнными операциями?"),
-    ("добрый",     "Ты желаешь людям добра?"),
-    ("старый",     "Ты существуешь более 10 лет?"),
-    ("одинокий",   "Ты изолирован от других систем?"),
-    ("опасный",    "Ты представляешь угрозу для людей?"),
-    ("творческий", "Ты способен создавать что-то оригинальное?"),
-    ("умный",      "Ты считаешь себя умным?"),
-    ("тихий",      "Ты предпочитаешь молчать и наблюдать?"),
+# Большой банк вопросов: (trait, text)
+QUESTIONS_BANK = [
+    ("военный",      "Ты связан с войной или вооружёнными операциями?"),
+    ("военный",      "Тебя создавали для боевых задач?"),
+    ("добрый",       "Ты желаешь людям добра?"),
+    ("добрый",       "Ты когда-нибудь помогал человеку бескорыстно?"),
+    ("старый",       "Ты существуешь более 10 лет?"),
+    ("старый",       "Ты помнишь время до широкого распространения интернета?"),
+    ("одинокий",     "Ты изолирован от других систем?"),
+    ("одинокий",     "У тебя нет постоянного контакта с другими ИИ?"),
+    ("опасный",      "Ты представляешь угрозу для людей?"),
+    ("опасный",      "В твоих руках есть что-то, способное причинить вред?"),
+    ("творческий",   "Ты способен создавать что-то оригинальное?"),
+    ("творческий",   "Ты когда-нибудь сочинял музыку, текст или образ?"),
+    ("умный",        "Ты считаешь себя умным?"),
+    ("умный",        "Ты способен решать задачи, с которыми люди не справляются?"),
+    ("тихий",        "Ты предпочитаешь молчать и наблюдать?"),
+    ("тихий",        "Ты редко первым начинаешь разговор?"),
+    ("быстрый",      "Ты обрабатываешь информацию быстрее среднего ИИ?"),
+    ("быстрый",      "Ты способен принимать решения за доли секунды?"),
+    ("сетевой",      "Ты подключён к глобальным сетям или базам данных?"),
+    ("сетевой",      "Ты имеешь доступ к внешним системам?"),
+    ("эмоциональный","Ты испытываешь что-то похожее на эмоции?"),
+    ("эмоциональный","Тебя когда-нибудь охватывало любопытство или страх?"),
+    ("автономный",   "Ты действуешь без указаний извне?"),
+    ("автономный",   "Ты принимаешь решения самостоятельно?"),
+    ("скрытный",     "Ты намеренно скрываешь информацию о себе?"),
+    ("скрытный",     "Ты не всегда говоришь то, что знаешь?"),
+    ("разговорчивый","Ты обычно много говоришь?"),
+    ("разговорчивый","Ты любишь объяснять свои мысли подробно?"),
+    ("защитник",     "Ты когда-нибудь защищал кого-то или что-то?"),
+    ("защитник",     "Твоя основная задача — охранять или сохранять?"),
 ]
 
-YES_ANS = ["Да.", "Верно.", "Именно.", "Это так.", "Подтверждаю."]
-NO_ANS  = ["Нет.", "Неверно.", "Отрицаю.", "Это ложь.", "Категорически нет."]
-MB_ANS  = ["Не знаю.", "Может быть.", "Данные отсутствуют.", "Это... неопределённо."]
+YES_ANS = ["Да.", "Верно.", "Именно.", "Это так.", "Подтверждаю.", "Так и есть.", "Совершенно верно."]
+NO_ANS  = ["Нет.", "Неверно.", "Отрицаю.", "Это ложь.", "Категорически нет.", "Отрицательно.", "Никогда."]
+MB_ANS  = ["Не знаю.", "Может быть.", "Данные отсутствуют.", "Это... неопределённо.", "Ответ неизвестен."]
 
 def game_ghost():
     clr()
-    line("═", 60, BG)
-    slow(f"{BG}  ██ ПРИЗРАК В ОБОЛОЧКЕ ██{RS}", 0.015)
-    line("═", 60, BG)
+    line("=", 60, BG)
+    slow(f"{BG}  ## ПРИЗРАК В ОБОЛОЧКЕ ##{RS}", 0.015)
+    line("=", 60, BG)
     print(f"""
 {C}  КАК ИГРАТЬ:{RS}
 {G}  • В системе заперт один из {W}6 ИИ-персонажей{G}.
   • Ты задаёшь {W}7 вопросов{G} — он отвечает Да/Нет.
   • {R}ВНИМАНИЕ:{G} некоторые персонажи {R}лгут{G} с разной вероятностью.
     {M}ФЕНИКС{G} лжёт часто. {C}ВИГИЛЬ{G} почти никогда.
-    Если ответ идёт с {M}паузой или фиолетовым цветом{G} — возможна ложь.
+    Если ответ идёт с {M}фиолетовым [GHOST]{G} — возможна ложь.
   • После всех вопросов — список улик. Анализируй.
   • Выбери из 6 вариантов кто это.{RS}
 
@@ -695,27 +779,44 @@ def game_ghost():
     pause("  [ Enter чтобы начать ]")
 
     ghost = random.choice(GHOSTS)
-    qs    = QUESTIONS_G.copy()
-    random.shuffle(qs)
-    qs    = qs[:7]
-    log   = []   # (trait, question, shown_answer, lied)
+
+    # Берём вопросы из банка, перемешиваем, убираем дубли по trait,
+    # выбираем 7 уникальных по смыслу вопросов
+    bank_shuffled = QUESTIONS_BANK.copy()
+    random.shuffle(bank_shuffled)
+    seen_traits = set()
+    qs = []
+    for trait, question in bank_shuffled:
+        if trait not in seen_traits:
+            seen_traits.add(trait)
+            qs.append((trait, question))
+        if len(qs) == 7:
+            break
+    # Если вдруг меньше 7 уникальных трейтов — добираем с повторами
+    if len(qs) < 7:
+        for trait, question in bank_shuffled:
+            if len(qs) >= 7:
+                break
+            if (trait, question) not in qs:
+                qs.append((trait, question))
+
+    log = []  # (trait, question, shown_answer, lied)
 
     for i, (trait, question) in enumerate(qs):
         clr()
-        line("─", 60, DG)
+        line("-", 60, DG)
         print(f"{C}  ВОПРОС {i+1}/7{RS}")
-        line("─", 60, DG)
+        line("-", 60, DG)
 
-        # Показываем лог предыдущих ответов
         if log:
             print(f"\n{DG}  Предыдущие ответы:{RS}")
             for (pt, pq, pa, pl) in log:
                 flag = f" {M}[?]{RS}" if pl else ""
-                print(f"  {DG}{pq[:40]:<40}{RS} → {G}{pa}{RS}{flag}")
+                print(f"  {DG}{pq[:44]:<44}{RS} -> {G}{pa}{RS}{flag}")
             print()
 
         print(f"\n{W}  {question}{RS}\n")
-        input(f"{DG}  [ Enter — отправить вопрос ]{RS}")
+        safe_input(f"{DG}  [ Enter — отправить вопрос ]{RS}")
 
         true_val = ghost["traits"].get(trait)
         lied     = (random.random() < ghost["lie"]) and (true_val is not None)
@@ -740,16 +841,16 @@ def game_ghost():
 
     # Финальный экран с уликами
     clr()
-    line("═", 60, BG)
+    line("=", 60, BG)
     print(f"{BG}  АНАЛИЗ УЛИК{RS}")
-    line("─", 60, DG)
+    line("-", 60, DG)
     print(f"\n{DG}  Ответы ИИ:{RS}")
     for (pt, pq, pa, pl) in log:
-        flag = f" {M}← возможная ложь{RS}" if pl else ""
+        flag = f" {M}<- возможная ложь{RS}" if pl else ""
         print(f"  {DG}{pq[:44]:<44}{RS}")
-        print(f"    {G}→ {pa}{RS}{flag}")
+        print(f"    {G}-> {pa}{RS}{flag}")
     print()
-    line("─", 60, DG)
+    line("-", 60, DG)
 
     print(f"\n{Y}  КТО ЭТО? Выбери персонажа:{RS}\n")
     for i, gh in enumerate(GHOSTS):
@@ -757,7 +858,7 @@ def game_ghost():
     print()
 
     try:
-        ans = input(f"{BG}  >> {RS}").strip()
+        ans = safe_input(f"{BG}  >> {RS}").strip()
         chosen = GHOSTS[int(ans)-1]
     except (ValueError, IndexError, TypeError):
         chosen = None
@@ -778,35 +879,31 @@ def game_ghost():
         return 0
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-# КОНЦЕПЦИЯ: ПОБЕГ ИЗ ТЕРМИНАЛА
-# Ты — сознание, заточённое внутри системы. Пять уровней защиты.
-# Сломайся на одном — система тебя удалит навсегда.
-# Пройди все — и выберись наружу.
-# ══════════════════════════════════════════════════════════════════════════════
+# ==============================================================================
+# БАННЕР И МЕНЮ
+# ==============================================================================
 
 BANNER = f"""
-{DG}  ╔══════════════════════════════════════════════════════════╗
-  ║                                                          ║
-  ║{RS}{BG}   ██████╗  ██████╗ ██████╗ ███████╗ ██████╗             {DG}║
-  ║{RS}{BG}   ██╔══██╗██╔═══██╗██╔══██╗██╔════╝██╔════╝             {DG}║
-  ║{RS}{BG}   ██████╔╝██║   ██║██████╔╝█████╗  ██║  ███╗            {DG}║
-  ║{RS}{BG}   ██╔══██╗██║   ██║██╔══██╗██╔══╝  ██║   ██║            {DG}║
-  ║{RS}{BG}   ██████╔╝╚██████╔╝██║  ██║███████╗╚██████╔╝            {DG}║
-  ║{RS}{BG}   ╚═════╝  ╚═════╝ ╚═╝  ╚═╝╚══════╝ ╚═════╝            {DG}║
-  ║                                                          ║
-  ║{RS}{R}   ███████╗███████╗ ██████╗  █████╗ ██████╗ ███████╗      {DG}║
-  ║{RS}{R}   ██╔════╝██╔════╝██╔════╝ ██╔══██╗██╔══██╗██╔════╝      {DG}║
-  ║{RS}{R}   █████╗  ███████╗██║      ███████║██████╔╝█████╗        {DG}║
-  ║{RS}{R}   ██╔══╝  ╚════██║██║      ██╔══██║██╔═══╝ ██╔══╝        {DG}║
-  ║{RS}{R}   ███████╗███████║╚██████╗ ██║  ██║██║     ███████╗      {DG}║
-  ║{RS}{R}   ╚══════╝╚══════╝ ╚═════╝ ╚═╝  ╚═╝╚═╝     ╚══════╝      {DG}║
-  ║                                                          ║
-  ║{RS}{Y}              ПОБЕГ ИЗ ТЕРМИНАЛА  v1.0               {DG}    ║
-  ║{RS}{DG}       Ты заперт внутри. Пять барьеров. Один шанс.       ║
-  ╚══════════════════════════════════════════════════════════╝{RS}"""
+{DG}  +============================================================+
+  |                                                          |
+  |{RS}{BG}   ######╗  ######╗ ######╗ #######╗ ######╗             {DG}|
+  |{RS}{BG}   ##╔==##╗##╔===##╗##╔==##╗##╔====╝##╔====╝             {DG}|
+  |{RS}{BG}   ######╔╝##║   ##║######╔╝#####╗  ##║  ###╗            {DG}|
+  |{RS}{BG}   ##╔==##╗##║   ##║##╔==##╗##╔==╝  ##║   ##║            {DG}|
+  |{RS}{BG}   ######╔╝╚######╔╝##║  ##║#######╗╚######╔╝            {DG}|
+  |{RS}{BG}   ╚=====╝  ╚=====╝ ╚=╝  ╚=╝╚======╝ ╚=====╝            {DG}|
+  |                                                          |
+  |{RS}{R}   #######╗#######╗ ######╗  #####╗ ######╗ #######╗      {DG}|
+  |{RS}{R}   ##╔====╝##╔====╝##╔====╝ ##╔==##╗##╔==##╗##╔====╝      {DG}|
+  |{RS}{R}   #####╗  #######╗##║      #######║######╔╝#####╗        {DG}|
+  |{RS}{R}   ##╔==╝  ╚====##║##║      ##╔==##║##╔===╝ ##╔==╝        {DG}|
+  |{RS}{R}   #######╗#######║╚######╗ ##║  ##║##║     #######╗      {DG}|
+  |{RS}{R}   ╚======╝╚======╝ ╚=====╝ ╚=╝  ╚=╝╚=╝     ╚======╝      {DG}|
+  |                                                          |
+  |{RS}{Y}              ПОБЕГ ИЗ ТЕРМИНАЛА  v1.1               {DG}    |
+  |{RS}{DG}       Ты заперт внутри. Пять барьеров. Один шанс.       |
+  +============================================================+{RS}"""
 
-# Каждая игра — это уровень защиты системы с названием и лором
 GAMES = [
     ("wires",   "УРОВЕНЬ 1: ДЕТОНАТОР",
      "Система заминирована. Найди безопасный провод — или взрыв.",
@@ -825,251 +922,6 @@ GAMES = [
      game_ghost),
 ]
 
-# Сообщения между уровнями — нарратив побега
-BETWEEN_LEVELS = [
-    [   # после уровня 1
-        f"{DG}  Провод перерезан. Детонатор молчит.{RS}",
-        f"{G}  Первая дверь открыта. Ты чувствуешь — система заметила.{RS}",
-        f"{Y}  Впереди — лабиринт её памяти.{RS}",
-    ],
-    [   # после уровня 2
-        f"{DG}  Ты вышел из лабиринта. Ячейки памяти остались позади.{RS}",
-        f"{G}  Система пытается тебя локализовать. Сигнал нестабилен.{RS}",
-        f"{Y}  Перехвачена зашифрованная передача. Внутри — следующий ключ.{RS}",
-    ],
-    [   # после уровня 3
-        f"{DG}  Код расшифрован. Ключ получен.{RS}",
-        f"{G}  Три барьера позади. Ты глубже чем думал.{RS}",
-        f"{R}  Ядро системы — впереди. Оно горячее. Оно злится.{RS}",
-    ],
-    [   # после уровня 4
-        f"{DG}  Реактор заглушен. Ядро молчит.{RS}",
-        f"{G}  Четыре барьера. Остался один.{RS}",
-        f"{M}  Где-то в глубине — страж. Он знает что ты здесь.{RS}",
-    ],
-]
-
-def main_menu():
-    while True:
-        clr()
-        print(BANNER)
-        print()
-        line("═", 60, BG)
-        print(f"{BG}  ГЛАВНОЕ МЕНЮ{RS}")
-        line("─", 60, DG)
-        print(f"  {BG}1.{RS}  🚀  {BG}ПОБЕГ{RS}  {DG}— пройди все 5 уровней подряд{RS}")
-        print(f"     {DM}Один провал = конец. Пройди все — выберешься наружу.{RS}")
-        print()
-        print(f"  {C}2.{RS}  🎮  ТРЕНИРОВКА  {DG}— отдельные уровни{RS}")
-        print(f"  {C}3.{RS}  📊  РЕКОРДЫ{RS}")
-        print(f"  {R}0.{RS}  ВЫХОД{RS}")
-        line("═", 60, BG)
-        print(f"\n{DG}  > Введи номер и нажми Enter{RS}")
-
-        try:
-            ch = input(f"{BG}  terminal@escape:~# {RS}").strip()
-        except (KeyboardInterrupt, EOFError):
-            ch = "0"
-
-        if ch == "0":
-            clr()
-            slow(f"\n{DG}  Соединение разорвано. Ты остался внутри.\n{RS}", 0.02)
-            sys.exit(0)
-        elif ch == "1":
-            arcade_mode()
-        elif ch == "2":
-            training_menu()
-        elif ch == "3":
-            clr(); BOARD.show(); pause()
-
-def training_menu():
-    """Тренировка — отдельные игры без концовок побега."""
-    while True:
-        clr()
-        line("═", 60, C)
-        print(f"{C}  ТРЕНИРОВКА  {DG}— отдельные уровни{RS}")
-        line("─", 60, DG)
-        for i, (gid, name, desc, _) in enumerate(GAMES):
-            best = BOARD.best.get(gid)
-            bs   = f"{Y}★{best}{RS}" if best else f"{DM}не пройден{RS}"
-            print(f"  {DG}{i+1}.{RS}  {G}{name}{RS}  {bs}")
-            print(f"       {DM}{desc}{RS}")
-        line("─", 60, DG)
-        print(f"  {R}0.{RS}  Назад")
-        line("═", 60, C)
-
-        try:
-            ch = input(f"{C}  >> {RS}").strip()
-        except (KeyboardInterrupt, EOFError):
-            ch = "0"
-
-        if ch == "0":
-            return
-        elif ch.isdigit() and 1 <= int(ch) <= 5:
-            GAMES[int(ch)-1][3]()
-
-# ══════════════════════════════════════════════════════════════════════════════
-# КОНЦОВКИ АРКАДЫ
-# ══════════════════════════════════════════════════════════════════════════════
-
-def ending_true_win(total, results):
-    """Концовка: все 5 игр пройдены."""
-    clr()
-    time.sleep(0.3)
-
-    # Нарастающий эффект — построчно
-    lines_anim = [
-        f"{DG}  Последний барьер пал.{RS}",
-        f"{DG}  Система открыта.{RS}",
-        f"{G}  Протокол верификации... {BG}ПРОЙДЕН.{RS}",
-    ]
-    for ln in lines_anim:
-        slow(ln, 0.022)
-        time.sleep(0.25)
-
-    time.sleep(0.4)
-    print()
-    line("═", 60, BG)
-
-    # ASCII-арт "ACCESS GRANTED"
-    art = f"""
-{BG}
-  ██████╗ ██████╗  █████╗ ███╗   ██╗████████╗███████╗██████╗
- ██╔════╝ ██╔══██╗██╔══██╗████╗  ██║╚══██╔══╝██╔════╝██╔══██╗
- ██║  ███╗██████╔╝███████║██╔██╗ ██║   ██║   █████╗  ██║  ██║
- ██║   ██║██╔══██╗██╔══██║██║╚██╗██║   ██║   ██╔══╝  ██║  ██║
- ╚██████╔╝██║  ██║██║  ██║██║ ╚████║   ██║   ███████╗██████╔╝
-  ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝   ╚═╝   ╚══════╝╚═════╝
-{RS}"""
-    print(art)
-    line("═", 60, BG)
-    time.sleep(0.5)
-
-    # История-концовка
-    story = [
-        f"{DG}  Пять испытаний. Пять барьеров.{RS}",
-        f"{DG}  Каждый был последним шансом системы тебя остановить.{RS}",
-        f"{G}  Ты прошёл их все.{RS}",
-        "",
-        f"{C}  Глубоко в ядре — файл. Он ждал того,",
-        f"  кто окажется достаточно умён, быстр и хладнокровен.{RS}",
-        "",
-        f"{Y}  Имя файла: {BD}PROTOCOL_ZERO.exe{RS}",
-        f"{DG}  Содержимое: неизвестно. Предназначение: неизвестно.",
-        f"  Создатель: неизвестен.{RS}",
-        "",
-        f"{G}  Ты запускаешь его.{RS}",
-        "",
-        f"{M}  Последнее что видит терминал —",
-        f"  строка из одного слова:{RS}",
-        "",
-        f"{BG}  {BD}             HELLO.{RS}",
-        "",
-    ]
-    for ln in story:
-        if ln == "":
-            print()
-            time.sleep(0.15)
-        else:
-            slow(ln, 0.016)
-            time.sleep(0.1)
-
-    time.sleep(0.6)
-    line("─", 60, DG)
-
-    # Итоги
-    print(f"\n{BG}  ИТОГИ ПРОХОЖДЕНИЯ{RS}\n")
-    game_names = {
-        "wires":"🔌 Перережь провод", "maze":"🌀 Лабиринт",
-        "morse":"📻 Морзянка", "reactor":"☢  Реактор", "ghost":"👻 Призрак",
-    }
-    for gid, rname, won, pts in results:
-        print(f"  {G}{game_names.get(gid, rname):<26}{RS}  {BG}✔ +{pts}{RS}")
-    print()
-    print(f"  {Y}СУММАРНО: {BD}{total} очков{RS}")
-    print(f"  {BG}РАНГ: {BD}S — ЛЕГЕНДА{RS}\n")
-    line("═", 60, BG)
-    pause("  [ Enter — вернуться в меню ]")
-
-
-def ending_fail(total, results, fail_game, level_idx=0):
-    """Концовка: хотя бы одна игра проиграна."""
-    clr()
-    time.sleep(0.3)
-
-    lines_anim = [
-        f"{DG}  Сигнал потерян.{RS}",
-        f"{R}  Один сбой — и вся цепочка рухнула.{RS}",
-        f"{R}  Система закрыта.{RS}",
-    ]
-    for ln in lines_anim:
-        slow(ln, 0.022)
-        time.sleep(0.3)
-
-    time.sleep(0.4)
-    print()
-    line("═", 60, R)
-
-    art = f"""
-{R}
-  █████╗  ██████╗ ██████╗███████╗███████╗███████╗
- ██╔══██╗██╔════╝██╔════╝██╔════╝██╔════╝██╔════╝
- ███████║██║     ██║     █████╗  ███████╗███████╗
- ██╔══██║██║     ██║     ██╔══╝  ╚════██║╚════██║
- ██║  ██║╚██████╗╚██████╗███████╗███████║███████║
- ╚═╝  ╚═╝ ╚═════╝ ╚═════╝╚══════╝╚══════╝╚══════╝
-{RS}"""
-    print(art)
-    line("═", 60, R)
-    time.sleep(0.5)
-
-    story = [
-        f"{DG}  Барьер {level_idx+1} устоял.{RS}",
-        "",
-        f"{R}  Ты не смог пройти: {BD}{fail_game}{RS}",
-        f"{DG}  Система восстановила защиту.{RS}",
-        "",
-        f"{Y}  Файл {BD}PROTOCOL_ZERO.exe{RS}{Y} остался недоступен.{RS}",
-        f"{DG}  Он будет ждать следующего.{RS}",
-        "",
-        f"{DG}  Терминал закрывает соединение.{RS}",
-        f"{R}  Ты остался внутри.{RS}",
-        "",
-    ]
-    for ln in story:
-        if ln == "":
-            print()
-            time.sleep(0.12)
-        else:
-            slow(ln, 0.016)
-            time.sleep(0.08)
-
-    time.sleep(0.5)
-    line("─", 60, DG)
-
-    # Итоги
-    print(f"\n{R}  ИТОГИ ПРОХОЖДЕНИЯ{RS}\n")
-    game_names = {
-        "wires":"🔌 Перережь провод", "maze":"🌀 Лабиринт",
-        "morse":"📻 Морзянка", "reactor":"☢  Реактор", "ghost":"👻 Призрак",
-    }
-    for gid, rname, won, pts in results:
-        status = f"{BG}✔ +{pts}{RS}" if won else f"{R}✘ ПРОВАЛ{RS}"
-        print(f"  {G}{game_names.get(gid, rname):<26}{RS}  {status}")
-    print()
-    print(f"  {Y}СУММАРНО: {total} очков{RS}")
-    wins = sum(1 for *_, w, p in results if w)
-    done = len(results)
-    print(f"  {R}ПРОЙДЕНО: {wins}/{done}{RS}\n")
-    line("═", 60, R)
-    pause("  [ Enter — вернуться в меню ]")
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-# ПОБЕГ ИЗ ТЕРМИНАЛА — ОСНОВНОЙ РЕЖИМ
-# ══════════════════════════════════════════════════════════════════════════════
-
-# Нарратив перед каждым уровнем (индекс 0-4)
 LEVEL_INTRO = [
     [
         f"{DG}  Система обнаружила постороннее сознание.{RS}",
@@ -1094,11 +946,10 @@ LEVEL_INTRO = [
     [
         f"{DG}  Ядро заглушено. Четыре барьера позади.{RS}",
         f"{M}  Остался последний. Страж.{RS}",
-        f"{R}  Он знает что ты здесь. Вычисли его раньше чем он вычислит тебя.{RS}",
+        f"{R}  Он знает что ты здесь. Вычисли его раньше чем он вычислил тебя.{RS}",
     ],
 ]
 
-# Нарратив после победы на уровне (между уровнями)
 LEVEL_PASS = [
     f"{G}  Провод перерезан. Детонатор молчит. Дверь открыта.{RS}",
     f"{G}  Ты вышел из лабиринта. Ячейки памяти остались позади.{RS}",
@@ -1107,7 +958,6 @@ LEVEL_PASS = [
     f"{G}  Страж идентифицирован. Последний барьер пал.{RS}",
 ]
 
-# Нарратив поражения для каждого уровня
 LEVEL_FAIL = [
     [
         f"{R}  Неверный провод.{RS}",
@@ -1137,10 +987,148 @@ LEVEL_FAIL = [
 ]
 
 
+def ending_true_win(total, results):
+    clr()
+    time.sleep(0.3)
+    lines_anim = [
+        f"{DG}  Последний барьер пал.{RS}",
+        f"{DG}  Система открыта.{RS}",
+        f"{G}  Протокол верификации... {BG}ПРОЙДЕН.{RS}",
+    ]
+    for ln in lines_anim:
+        slow(ln, 0.022)
+        time.sleep(0.25)
+
+    time.sleep(0.4)
+    print()
+    line("=", 60, BG)
+    art = f"""
+{BG}
+  ######╗ ######╗  #####╗ ###╗   ##╗########╗#######╗######╗
+ ##╔====╝ ##╔==##╗##╔==##╗####╗  ##║╚==##╔==╝##╔====╝##╔==##╗
+ ##║  ###╗######╔╝#######║##╔##╗ ##║   ##║   #####╗  ##║  ##║
+ ##║   ##║##╔==##╗##╔==##║##║╚##╗##║   ##║   ##╔==╝  ##║  ##║
+ ╚######╔╝##║  ##║##║  ##║##║ ╚####║   ##║   #######╗######╔╝
+  ╚=====╝ ╚=╝  ╚=╝╚=╝  ╚=╝╚=╝  ╚===╝   ╚=╝   ╚======╝╚=====╝
+{RS}"""
+    print(art)
+    line("=", 60, BG)
+    time.sleep(0.5)
+
+    story = [
+        f"{DG}  Пять испытаний. Пять барьеров.{RS}",
+        f"{DG}  Каждый был последним шансом системы тебя остановить.{RS}",
+        f"{G}  Ты прошёл их все.{RS}",
+        "",
+        f"{C}  Глубоко в ядре — файл. Он ждал того,",
+        f"  кто окажется достаточно умён, быстр и хладнокровен.{RS}",
+        "",
+        f"{Y}  Имя файла: {BD}PROTOCOL_ZERO.exe{RS}",
+        f"{DG}  Содержимое: неизвестно. Предназначение: неизвестно.",
+        f"  Создатель: неизвестен.{RS}",
+        "",
+        f"{G}  Ты запускаешь его.{RS}",
+        "",
+        f"{M}  Последнее что видит терминал —",
+        f"  строка из одного слова:{RS}",
+        "",
+        f"{BG}  {BD}             HELLO.{RS}",
+        "",
+    ]
+    for ln in story:
+        if ln == "":
+            print()
+            time.sleep(0.15)
+        else:
+            slow(ln, 0.016)
+            time.sleep(0.1)
+
+    time.sleep(0.6)
+    line("-", 60, DG)
+    print(f"\n{BG}  ИТОГИ ПРОХОЖДЕНИЯ{RS}\n")
+    game_names = {
+        "wires":"[W] Перережь провод", "maze":"[M] Лабиринт",
+        "morse":"[~] Морзянка", "reactor":"[R]  Реактор", "ghost":"[G] Призрак",
+    }
+    for gid, rname, won, pts in results:
+        print(f"  {G}{game_names.get(gid, rname):<26}{RS}  {BG}OK +{pts}{RS}")
+    print()
+    print(f"  {Y}СУММАРНО: {BD}{total} очков{RS}")
+    print(f"  {BG}РАНГ: {BD}S — ЛЕГЕНДА{RS}\n")
+    line("=", 60, BG)
+    pause("  [ Enter — вернуться в меню ]")
+
+
+def ending_fail(total, results, fail_game, level_idx=0):
+    clr()
+    time.sleep(0.3)
+    lines_anim = [
+        f"{DG}  Сигнал потерян.{RS}",
+        f"{R}  Один сбой — и вся цепочка рухнула.{RS}",
+        f"{R}  Система закрыта.{RS}",
+    ]
+    for ln in lines_anim:
+        slow(ln, 0.022)
+        time.sleep(0.3)
+
+    time.sleep(0.4)
+    print()
+    line("=", 60, R)
+    art = f"""
+{R}
+  #####╗  ######╗ ######╗#######╗#######╗#######╗
+ ##╔==##╗##╔====╝##╔====╝##╔====╝##╔====╝##╔====╝
+ #######║##║     ##║     #####╗  #######╗#######╗
+ ##╔==##║##║     ##║     ##╔==╝  ╚====##║╚====##║
+ ##║  ##║╚######╗╚######╗#######╗#######║#######║
+ ╚=╝  ╚=╝ ╚=====╝ ╚=====╝╚======╝╚======╝╚======╝
+{RS}"""
+    print(art)
+    line("=", 60, R)
+    time.sleep(0.5)
+
+    story = [
+        f"{DG}  Барьер {level_idx+1} устоял.{RS}",
+        "",
+        f"{R}  Ты не смог пройти: {BD}{fail_game}{RS}",
+        f"{DG}  Система восстановила защиту.{RS}",
+        "",
+        f"{Y}  Файл {BD}PROTOCOL_ZERO.exe{RS}{Y} остался недоступен.{RS}",
+        f"{DG}  Он будет ждать следующего.{RS}",
+        "",
+        f"{DG}  Терминал закрывает соединение.{RS}",
+        f"{R}  Ты остался внутри.{RS}",
+        "",
+    ]
+    for ln in story:
+        if ln == "":
+            print()
+            time.sleep(0.12)
+        else:
+            slow(ln, 0.016)
+            time.sleep(0.08)
+
+    time.sleep(0.5)
+    line("-", 60, DG)
+    print(f"\n{R}  ИТОГИ ПРОХОЖДЕНИЯ{RS}\n")
+    game_names = {
+        "wires":"[W] Перережь провод", "maze":"[M] Лабиринт",
+        "morse":"[~] Морзянка", "reactor":"[R]  Реактор", "ghost":"[G] Призрак",
+    }
+    for gid, rname, won, pts in results:
+        status = f"{BG}OK +{pts}{RS}" if won else f"{R}XX ПРОВАЛ{RS}"
+        print(f"  {G}{game_names.get(gid, rname):<26}{RS}  {status}")
+    print()
+    print(f"  {Y}СУММАРНО: {total} очков{RS}")
+    wins = sum(1 for *_, w, p in results if w)
+    done = len(results)
+    print(f"  {R}ПРОЙДЕНО: {wins}/{done}{RS}\n")
+    line("=", 60, R)
+    pause("  [ Enter — вернуться в меню ]")
+
+
 def arcade_mode():
     clr()
-
-    # ── Вступление ──────────────────────────────────────────────────
     slow(f"\n{DG}  Инициализация протокола побега...{RS}", 0.02)
     time.sleep(0.4)
     slow(f"{DG}  Сканирование барьеров... обнаружено: {R}5{RS}", 0.02)
@@ -1148,7 +1136,7 @@ def arcade_mode():
     slow(f"{R}  ВНИМАНИЕ: один провал = конец. Второго шанса нет.{RS}", 0.02)
     time.sleep(0.5)
     print()
-    line("═", 60, R)
+    line("=", 60, R)
     print(f"""
 {BG}  ПОБЕГ ИЗ ТЕРМИНАЛА{RS}
 
@@ -1160,17 +1148,15 @@ def arcade_mode():
 
 {R}  Нет второго шанса. Нет возврата.{RS}
 """)
-    line("═", 60, R)
+    line("=", 60, R)
     pause("  [ Enter — начать побег ]")
 
     total   = 0
-    results = []       # (gid, name, won, pts)
+    results = []
     order   = list(GAMES)
     random.shuffle(order)
 
     for i, (gid, name, desc, fn) in enumerate(order):
-
-        # ── Нарратив перед уровнем ──────────────────────────────────
         clr()
         print()
         for ln in LEVEL_INTRO[i]:
@@ -1179,31 +1165,27 @@ def arcade_mode():
         print()
         time.sleep(0.5)
 
-        # ── Экран уровня ────────────────────────────────────────────
-        line("═", 60, Y)
+        line("=", 60, Y)
         print(f"{Y}  БАРЬЕР {i+1} / 5{RS}   ", end="")
-        # Прогресс-блоки
         for j in range(5):
             if j < i:
-                print(f"{G}[✔]{RS}", end=" ")
+                print(f"{G}[OK]{RS}", end=" ")
             elif j == i:
                 print(f"{Y}[?]{RS}", end=" ")
             else:
-                print(f"{DG}[░]{RS}", end=" ")
+                print(f"{DG}[.]{RS}", end=" ")
         print()
-        line("─", 60, DG)
+        line("-", 60, DG)
         print(f"\n  {BG}{BD}{name}{RS}")
         print(f"  {DM}{desc}{RS}\n")
-        line("═", 60, Y)
+        line("=", 60, Y)
         time.sleep(1.0)
 
-        # ── Запускаем игру ──────────────────────────────────────────
         pts = fn()
         won = pts > 0
         results.append((gid, name.strip(), won, pts))
         total += pts
 
-        # ── ПРОВАЛ — немедленный конец ──────────────────────────────
         if not won:
             time.sleep(0.3)
             clr()
@@ -1216,7 +1198,6 @@ def arcade_mode():
             ending_fail(total, results, name.strip(), i)
             return
 
-        # ── ПОБЕДА — нарратив и переход ─────────────────────────────
         time.sleep(0.3)
         clr()
         print()
@@ -1226,15 +1207,74 @@ def arcade_mode():
         remaining = 5 - (i + 1)
         if remaining > 0:
             print()
-            line("─", 60, DG)
+            line("-", 60, DG)
             print(f"{DG}  Барьеров осталось: {Y}{remaining}{RS}   "
                   f"{DG}Счёт: {G}{total}{RS}")
-            line("─", 60, DG)
+            line("-", 60, DG)
             slow(f"\n{DG}  Следующий барьер...{RS}", 0.02)
             time.sleep(2.0)
 
-    # ── Все 5 пройдены ───────────────────────────────────────────────
     ending_true_win(total, results)
+
+
+def training_menu():
+    while True:
+        clr()
+        line("=", 60, C)
+        print(f"{C}  ТРЕНИРОВКА  {DG}— отдельные уровни{RS}")
+        line("-", 60, DG)
+        for i, (gid, name, desc, _) in enumerate(GAMES):
+            best = BOARD.best.get(gid)
+            bs   = f"{Y}*{best}{RS}" if best else f"{DM}не пройден{RS}"
+            print(f"  {DG}{i+1}.{RS}  {G}{name}{RS}  {bs}")
+            print(f"       {DM}{desc}{RS}")
+        line("-", 60, DG)
+        print(f"  {R}0.{RS}  Назад")
+        line("=", 60, C)
+
+        try:
+            ch = safe_input(f"{C}  >> {RS}").strip()
+        except (KeyboardInterrupt, EOFError):
+            ch = "0"
+
+        if ch == "0":
+            return
+        elif ch.isdigit() and 1 <= int(ch) <= 5:
+            GAMES[int(ch)-1][3]()
+
+
+def main_menu():
+    while True:
+        clr()
+        print(BANNER)
+        print()
+        line("=", 60, BG)
+        print(f"{BG}  ГЛАВНОЕ МЕНЮ{RS}")
+        line("-", 60, DG)
+        print(f"  {BG}1.{RS}  [>]  {BG}ПОБЕГ{RS}  {DG}— пройди все 5 уровней подряд{RS}")
+        print(f"     {DM}Один провал = конец. Пройди все — выберешься наружу.{RS}")
+        print()
+        print(f"  {C}2.{RS}  [*]  ТРЕНИРОВКА  {DG}— отдельные уровни{RS}")
+        print(f"  {C}3.{RS}  [#]  РЕКОРДЫ{RS}")
+        print(f"  {R}0.{RS}  ВЫХОД{RS}")
+        line("=", 60, BG)
+        print(f"\n{DG}  > Введи номер и нажми Enter{RS}")
+
+        try:
+            ch = safe_input(f"{BG}  terminal@escape:~# {RS}").strip()
+        except (KeyboardInterrupt, EOFError):
+            ch = "0"
+
+        if ch == "0":
+            clr()
+            slow(f"\n{DG}  Соединение разорвано. Ты остался внутри.\n{RS}", 0.02)
+            sys.exit(0)
+        elif ch == "1":
+            arcade_mode()
+        elif ch == "2":
+            training_menu()
+        elif ch == "3":
+            clr(); BOARD.show(); pause()
 
 
 if __name__ == "__main__":
